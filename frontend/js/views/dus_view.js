@@ -5,8 +5,11 @@ export const dusView = `
     <summary>封存前置说明</summary>
     <p>三柱分数须同时达标，且田间重复小区与核心性状覆盖足够，才允许封存。</p>
     <p>封存后禁止改口；未封存时正式审定证册应保持零增，只能先落影子草案。</p>
-    <p>对照品种在位、产量性状可读时，审查页要看得出与对照差是否拉开。</p>
+    <p>即便已封存，仍须分子标记回执真通才可正式发证；空桩 501 只算未通，不当通过。</p>
   </details>
+  <div class="callout warn" v-if="molabBridge && molabBridge.blocked">
+    本品种分子标记空桩未通（HTTP {{ molabBridge.http_status }}），封存后也暂不可正式发证。
+  </div>
   <div class="panel" v-if="canDispatch">
     <h3>提交审查分</h3>
     <div class="toolbar">

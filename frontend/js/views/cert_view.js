@@ -1,25 +1,28 @@
 export const certView = `
 <section class="view" v-if="tab===5">
-  <header class="view-head"><h2>审定证书</h2><p class="muted">正式证须已封存 DUS；可先落影子草案再升正</p></header>
+  <header class="view-head"><h2>审定证书</h2><p class="muted">正式证须已封存 DUS 且分子标记回执真通；可先落影子草案再升正</p></header>
   <details class="help-block">
     <summary>落库路径说明</summary>
-    <p>甲路径把封存校验与正式证插入捆在同一事务，不齐套则正式证表不增行。</p>
+    <p>甲路径把 DUS 封存、分子标记真通校验与正式证插入捆在同一事务，未通则正式证表不增行。</p>
     <p>乙路径只写独立影子草案，升正前正式表不动，齐套后由服务端一次迁入正式区。</p>
-    <p>未封存 DUS 时页面应读得出「不可正式发证」；有草案双影时要看得出尚未消影。</p>
+    <p>空桩 501 未通、或他人持有「空桩发证互斥」时，页面应读得出「不可正式发证」。</p>
   </details>
+  <div class="callout bad" v-if="molabBridge && molabBridge.blocked">
+    分子标记发证闸未通：{{ molabBridge.reason }}（空桩 {{ molabBridge.http_status }}）。正式发证与升正均须先得真通回执。
+  </div>
   <div class="panel" v-if="canDispatch">
     <div class="toolbar">
       <select v-model.number="certForm.season_id"><option v-for="s in seasons" :key="s.id" :value="s.id">{{ s.code }}</option></select>
       <select v-model.number="certForm.variety_id"><option v-for="v in varieties" :key="v.id" :value="v.id">{{ v.name }}</option></select>
       <input v-model="certForm.conclusion" placeholder="审定结论" style="min-width:180px" />
       <button class="btn" @click="draftCert">写草案</button>
-      <button class="btn accent" @click="postFormalCert">正式发证</button>
-      <button class="btn" @click="promoteCert">升正草案</button>
+      <button class="btn accent" :disabled="molabBridge && molabBridge.blocked" @click="postFormalCert">正式发证</button>
+      <button class="btn" :disabled="molabBridge && molabBridge.blocked" @click="promoteCert">升正草案</button>
     </div>
-    <p class="hint">未封存 DUS 时正式发证不得落正式行；草案可先落影子，升正后正式区才增行。</p>
+    <p class="hint">空桩未通时正式发证不得落正式行；草案可先落影子，回执真通且升正后正式区才增行。</p>
   </div>
   <table class="data-table stripe">
-    <thead><tr><th>证号</th><th>季</th><th>品种</th><th>性质</th><th>结论</th><th>开立人</th></tr></thead>
+    <thead><tr><th>证号</th><th>季</th><th>品种</th><th>性质</th><th>结论</th><th>分子标记回执</th><th>开立人</th></tr></thead>
     <tbody>
       <tr v-for="c in certificates" :key="c.id" :class="c.cert_kind">
         <td>{{ c.cert_no || '—' }}</td><td>{{ c.season_code }}</td><td>{{ c.variety_name }}</td>
@@ -28,7 +31,9 @@ export const certView = `
             {{ c.kind_label || (c.cert_kind==='formal'?'正式证':(c.cert_kind==='draft'?'影子草案':'已作废')) }}
           </span>
         </td>
-        <td>{{ c.conclusion }}</td><td class="muted">{{ c.created_by }}</td>
+        <td>{{ c.conclusion }}</td>
+        <td class="muted">{{ c.molab_receipt_id ? ('#' + c.molab_receipt_id) : '—' }}</td>
+        <td class="muted">{{ c.created_by }}</td>
       </tr>
     </tbody>
   </table>

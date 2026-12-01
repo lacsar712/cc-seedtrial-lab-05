@@ -28,9 +28,15 @@ def sha_password(pw: str) -> str:
 
 def connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    # timeout 让 BEGIN IMMEDIATE 撞写锁时等待而非立刻抛 database is locked
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=30000")
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+    except sqlite3.OperationalError:
+        pass
     return conn
 
 
@@ -111,9 +117,23 @@ CREATE TABLE IF NOT EXISTS certificates(
   season_id INTEGER NOT NULL,
   variety_id INTEGER NOT NULL,
   dus_id INTEGER,
+  molab_receipt_id INTEGER,
   cert_no TEXT,
   cert_kind TEXT NOT NULL,
   conclusion TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS molab_receipts(
+  id INTEGER PRIMARY KEY,
+  season_id INTEGER NOT NULL REFERENCES trial_seasons(id),
+  variety_id INTEGER NOT NULL REFERENCES varieties(id),
+  variety_code TEXT NOT NULL,
+  marker_panel TEXT NOT NULL,
+  status TEXT NOT NULL,
+  receipt_no TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL,
+  note TEXT DEFAULT '',
   created_at TEXT NOT NULL,
   created_by TEXT NOT NULL
 );
@@ -175,11 +195,49 @@ def sealed_dus_for_variety(conn: sqlite3.Connection, season_id: int, variety_id:
     ).fetchone()
 
 
+def latest_molab_receipt(
+    conn: sqlite3.Connection, season_id: int, variety_id: int
+) -> sqlite3.Row | None:
+    """该季该品种最近一条分子标记回执（含未通/阻塞）。"""
+    return conn.execute(
+        """SELECT * FROM molab_receipts
+           WHERE season_id=? AND variety_id=?
+           ORDER BY id DESC LIMIT 1""",
+        (season_id, variety_id),
+    ).fetchone()
+
+
+def latest_passed_molab_receipt(
+    conn: sqlite3.Connection, season_id: int, variety_id: int
+) -> sqlite3.Row | None:
+    """真通回执：状态 passed 且带实验室回执号。空桩 501 永不满足。"""
+    return conn.execute(
+        """SELECT * FROM molab_receipts
+           WHERE season_id=? AND variety_id=? AND status='passed' AND receipt_no<>''
+           ORDER BY id DESC LIMIT 1""",
+        (season_id, variety_id),
+    ).fetchone()
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """老库补列：正式证与分子标记回执联剔所依赖的回执外键。"""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(certificates)")}
+    if "molab_receipt_id" not in cols:
+        conn.execute("ALTER TABLE certificates ADD COLUMN molab_receipt_id INTEGER")
+
+
+def begin_immediate(conn: sqlite3.Connection) -> None:
+    """显式立即写事务，令空桩发证互斥的查锁—落证在同一串行段内。"""
+    conn.isolation_level = None
+    conn.execute("BEGIN IMMEDIATE")
+
+
 def init_db(force: bool = False) -> None:
     if force and DB_PATH.exists():
         DB_PATH.unlink()
     with connect() as conn:
         conn.executescript(SCHEMA)
+        _migrate(conn)
         if conn.execute("SELECT COUNT(*) c FROM users").fetchone()["c"] == 0:
             _seed(conn)
         conn.commit()

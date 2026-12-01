@@ -90,5 +90,5 @@ def build_pipeline_view(
             "dus_sealed": dus_sealed,
             "has_formal": has_formal,
         },
-        "h3_reminder": "正式发证整笔拒写 vs 影子草案升正须择一，两边不得混用",
+        "h3_reminder": "正式发证整笔拒写 vs 影子草案升正须择一，两边不得混用；两路皆须分子标记回执真通",
     }

@@ -38,6 +38,8 @@ createApp({
     const seasonBoard = ref(null);
     const selectedSeason = ref(null);
     const molabInfo = ref({});
+    const molabBridge = ref(null);
+    const molabProbe = ref({ variety_id: null });
     const weatherInfo = ref({});
     const stubMsg = ref("");
     const lockKey = ref("cert:1:1");
@@ -89,6 +91,11 @@ createApp({
       history.value = (await api.get("/api/audit/history")).items;
       molabInfo.value = await api.get("/api/stubs/molecular_lab/");
       weatherInfo.value = await api.get("/api/stubs/weather_station/");
+      if (!molabProbe.value.variety_id && varieties.value.length) {
+        const cand = varieties.value.find((v) => !String(v.code).includes("CK")) || varieties.value[0];
+        molabProbe.value.variety_id = cand.id;
+      }
+      await loadMolabBridge();
       if (selectedSeason.value) await loadSeasonBoard();
       if (!dusForm.value.season_id && selectedSeason.value) dusForm.value.season_id = selectedSeason.value;
       if (!certForm.value.season_id && selectedSeason.value) certForm.value.season_id = selectedSeason.value;
@@ -173,6 +180,16 @@ createApp({
         certificates.value = (await api.get("/api/certificates")).items;
       } catch (e) { flashErr(e); }
     }
+    async function loadMolabBridge() {
+      const seasonId = certForm.value.season_id || selectedSeason.value;
+      const varietyId = molabProbe.value.variety_id || certForm.value.variety_id;
+      if (!seasonId || !varietyId) { molabBridge.value = null; return; }
+      try {
+        molabBridge.value = await api.get(
+          `/api/stubs/molecular_lab/bridge_status?season_id=${seasonId}&variety_id=${varietyId}`
+        );
+      } catch (e) { flashErr(e); }
+    }
     async function acquireLock() {
       try {
         await api.post("/api/locks/acquire", { lock_key: lockKey.value, ttl_seconds: 300 });
@@ -189,8 +206,15 @@ createApp({
     }
     async function pingMolab() {
       try {
-        await api.post("/api/stubs/molecular_lab/run_panel", { variety_code: "VN-RY-01" });
-      } catch (e) { stubMsg.value = e.message; }
+        await api.post("/api/stubs/molecular_lab/run_panel", {
+          variety_code: (varieties.value.find((v) => v.id === molabProbe.value.variety_id) || {}).code || "VN-RY-01",
+          season_id: certForm.value.season_id || selectedSeason.value,
+        });
+        stubMsg.value = "空桩面板意外返回通过，请核查服务端";
+      } catch (e) {
+        stubMsg.value = e.message;
+      }
+      await loadMolabBridge();
     }
     async function pingWeather() {
       try {
@@ -256,12 +280,14 @@ createApp({
     return {
       TABS, authed, user, tab, flash, flashErrFlag, canDispatch,
       overview, seasons, varieties, plots, traits, phenotypes, dusList, certificates,
-      locks, audits, history, seasonBoard, selectedSeason, molabInfo, weatherInfo, stubMsg,
+      locks, audits, history, seasonBoard, selectedSeason, molabInfo, molabBridge, molabProbe,
+      weatherInfo, stubMsg,
       lockKey, compareVarietyId, compareResult, matrixRows, coverageRows, fieldbook, readyQueue,
       loginForm, seasonForm, phenoForm, dusForm, certForm,
       doLogin, logout, refreshAll, loadPlots, loadPheno, loadSeasonBoard, formatMap, formatMeans,
       createSeason, closeSeason, savePheno, saveDus, sealDus, draftCert, postFormalCert, promoteCert,
       acquireLock, releaseLock, pingMolab, pingWeather, loadCompare, loadMatrix, loadFieldbook, loadReadyQueue,
+      loadMolabBridge,
     };
   },
   template: `
